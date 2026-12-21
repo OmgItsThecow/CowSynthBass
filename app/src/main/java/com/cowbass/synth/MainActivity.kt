@@ -50,6 +50,7 @@ import com.cowbass.synth.model.SynthParams
 import com.cowbass.synth.update.UpdateChecker
 import com.cowbass.synth.update.UpdateInfo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -97,7 +98,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CowBassScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableFloatStateOf(0f) }
+    var updateError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         availableUpdate = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
@@ -177,7 +182,7 @@ fun CowBassScreen() {
 
     availableUpdate?.let { update ->
         AlertDialog(
-            onDismissRequest = { availableUpdate = null },
+            onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
             containerColor = CardSurface,
             titleContentColor = TextPrimary,
             textContentColor = TextSecondary,
@@ -189,24 +194,68 @@ fun CowBassScreen() {
                 )
             },
             text = {
-                Text(
-                    if (update.releaseNotes.isNotBlank()) update.releaseNotes
-                    else "A newer version of CowSynthBass is available on GitHub.",
-                    fontSize = 12.sp
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (update.releaseNotes.isNotBlank()) update.releaseNotes
+                        else "A newer version of CowSynthBass is available.",
+                        fontSize = 12.sp
+                    )
+                    if (isDownloadingUpdate) {
+                        LinearProgressIndicator(
+                            progress = { updateProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = AccentCyan,
+                            trackColor = BorderSubtle
+                        )
+                        Text(
+                            "Downloading… ${(updateProgress * 100).toInt()}%",
+                            color = AccentCyan,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    updateError?.let { err ->
+                        Text(err, color = AccentCoral, fontSize = 11.sp)
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
-                    context.startActivity(intent)
-                    availableUpdate = null
-                }) {
-                    Text("Download", color = AccentCyan, fontWeight = FontWeight.Bold)
+                TextButton(
+                    enabled = !isDownloadingUpdate,
+                    onClick = {
+                        isDownloadingUpdate = true
+                        updateError = null
+                        updateProgress = 0f
+                        scope.launch {
+                            val err = UpdateChecker.downloadAndInstallUpdate(
+                                context = context,
+                                downloadUrl = update.downloadUrl,
+                                onProgress = { p -> updateProgress = p }
+                            )
+                            isDownloadingUpdate = false
+                            if (err != null) {
+                                updateError = err
+                            } else {
+                                availableUpdate = null
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        if (isDownloadingUpdate) "Downloading…" else "Update",
+                        color = AccentCyan,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { availableUpdate = null }) {
-                    Text("Later", color = TextDim)
+                if (!isDownloadingUpdate) {
+                    TextButton(onClick = {
+                        availableUpdate = null
+                        updateError = null
+                    }) {
+                        Text("Later", color = TextDim)
+                    }
                 }
             }
         )
