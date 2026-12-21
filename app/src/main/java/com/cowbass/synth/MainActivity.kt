@@ -1,5 +1,7 @@
 package com.cowbass.synth
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +47,8 @@ import com.cowbass.synth.model.FactoryPresets
 import com.cowbass.synth.model.FunkDrumPatterns
 import com.cowbass.synth.model.SequencerStep
 import com.cowbass.synth.model.SynthParams
+import com.cowbass.synth.update.UpdateChecker
+import com.cowbass.synth.update.UpdateInfo
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -91,6 +96,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun CowBassScreen() {
+    val context = LocalContext.current
+    var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        availableUpdate = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+    }
+
     var params by remember { mutableStateOf(FactoryPresets.all.first().params) }
     var selectedPreset by remember { mutableStateOf(FactoryPresets.all.first().name) }
     var baseOctave by remember { mutableIntStateOf(2) } // C2 = MIDI 36
@@ -160,6 +172,43 @@ fun CowBassScreen() {
     fun updateParam(id: Int, value: Float, transform: (SynthParams) -> SynthParams) {
         params = transform(params)
         NativeSynth.setParam(id, value)
+    }
+
+    availableUpdate?.let { update ->
+        AlertDialog(
+            onDismissRequest = { availableUpdate = null },
+            containerColor = CardSurface,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    "Update Available (${update.latestVersion})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    if (update.releaseNotes.isNotBlank()) update.releaseNotes
+                    else "A newer version of CowSynthBass is available on GitHub.",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
+                    context.startActivity(intent)
+                    availableUpdate = null
+                }) {
+                    Text("Download", color = AccentCyan, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableUpdate = null }) {
+                    Text("Later", color = TextDim)
+                }
+            }
+        )
     }
 
     Column(
