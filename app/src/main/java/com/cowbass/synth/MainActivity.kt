@@ -109,6 +109,7 @@ fun CowBassScreen() {
     var activeTab by remember { mutableIntStateOf(0) } // 0=SYNTH, 1=ENV/LFO, 2=SEQUENCER
 
     var isPlaying by remember { mutableStateOf(false) }
+    var seqEnabled by remember { mutableStateOf(false) }
     var bpm by remember { mutableIntStateOf(122) }
     var currentStep by remember { mutableIntStateOf(-1) }
     var drumPatternIdx by remember { mutableIntStateOf(1) } // Default: P-Funk
@@ -136,7 +137,7 @@ fun CowBassScreen() {
         )
     }
 
-    // Tempo-locked 16th-note clock for both funky drum track and bass sequencer
+    // Tempo-locked 16th-note clock for both funky drum track and optional bass sequencer
     LaunchedEffect(isPlaying, bpm, baseOctave) {
         if (!isPlaying) {
             currentStep = -1
@@ -155,7 +156,7 @@ fun CowBassScreen() {
             if (pattern.closedHat[idx] > 0f) NativeSynth.triggerDrum(DrumId.CLOSED_HAT, pattern.closedHat[idx])
             if (pattern.openHat[idx] > 0f) NativeSynth.triggerDrum(DrumId.OPEN_HAT, pattern.openHat[idx])
 
-            if (step.active) {
+            if (seqEnabled && step.active) {
                 val midi = (baseOctave + 1) * 12 + step.noteOffset
                 val vel = if (step.accent) 1.0f else 0.72f
                 NativeSynth.noteOn(midi, vel)
@@ -475,7 +476,16 @@ fun CowBassScreen() {
             when (activeTab) {
                 0 -> OscFilterRack(params, ::updateParam)
                 1 -> EnvLfoRack(params, ::updateParam)
-                2 -> SequencerRack(steps, currentStep, onUpdateSteps = { steps = it })
+                2 -> SequencerRack(
+                    steps = steps,
+                    currentStep = currentStep,
+                    seqEnabled = seqEnabled,
+                    onToggleSeq = {
+                        seqEnabled = !seqEnabled
+                        if (!seqEnabled) NativeSynth.allNotesOff()
+                    },
+                    onUpdateSteps = { steps = it }
+                )
             }
         }
 
@@ -750,6 +760,8 @@ private fun EnvLfoRack(
 private fun SequencerRack(
     steps: List<SequencerStep>,
     currentStep: Int,
+    seqEnabled: Boolean,
+    onToggleSeq: () -> Unit,
     onUpdateSteps: (List<SequencerStep>) -> Unit
 ) {
     val noteNames = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -761,6 +773,12 @@ private fun SequencerRack(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            ToggleChip(
+                label = if (seqEnabled) "SEQ ON" else "SEQ OFF",
+                selected = seqEnabled,
+                accent = AccentCyan,
+                onClick = onToggleSeq
+            )
             Text(
                 "Tap note to toggle • ACC for accent • − / + to transpose",
                 color = TextDim,
