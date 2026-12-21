@@ -126,7 +126,7 @@ object UpdateChecker {
                 return@withContext "Download failed (HTTP ${conn.responseCode})."
             }
 
-            val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
+            val totalBytes = conn.contentLengthLong
             var downloaded = 0L
             val buffer = ByteArray(16 * 1024)
 
@@ -137,11 +137,14 @@ object UpdateChecker {
                         if (read == -1) break
                         output.write(buffer, 0, read)
                         downloaded += read
-                        onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                        if (totalBytes > 0L) {
+                            onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                        }
                     }
                     output.flush()
                 }
             }
+            onProgress(1f)
 
             withContext(Dispatchers.Main) {
                 val apkUri = FileProvider.getUriForFile(
