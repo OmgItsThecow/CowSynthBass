@@ -113,6 +113,7 @@ fun CowBassScreen() {
 
     var isPlaying by remember { mutableStateOf(false) }
     var seqEnabled by remember { mutableStateOf(false) }
+    var selectedStep by remember { mutableIntStateOf(0) }
     var bpm by remember { mutableIntStateOf(122) }
     var currentStep by remember { mutableIntStateOf(-1) }
     var drumPatternIdx by remember { mutableIntStateOf(1) } // Default: P-Funk
@@ -525,8 +526,12 @@ fun CowBassScreen() {
                 1 -> EnvLfoRack(params, ::updateParam)
                 2 -> SequencerRack(
                     steps = steps,
+                    baseOctave = baseOctave,
                     currentStep = currentStep,
+                    selectedStep = selectedStep,
+                    isPlaying = isPlaying,
                     seqEnabled = seqEnabled,
+                    onSelectStep = { selectedStep = it },
                     onToggleSeq = {
                         seqEnabled = !seqEnabled
                         if (!seqEnabled) NativeSynth.allNotesOff()
@@ -541,7 +546,19 @@ fun CowBassScreen() {
             baseMidi = (baseOctave + 1) * 12,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(102.dp)
+                .height(102.dp),
+            onNotePressed = { midi ->
+                // When on SEQUENCER tab, pressing a piano key assigns that exact note to the selected step
+                if (activeTab == 2 && selectedStep in steps.indices) {
+                    val baseMidi = (baseOctave + 1) * 12
+                    val next = steps.toMutableList()
+                    next[selectedStep] = next[selectedStep].copy(
+                        active = true,
+                        noteOffset = (midi - baseMidi).coerceIn(-12, 24)
+                    )
+                    steps = next
+                }
+            }
         )
     }
 }
@@ -806,15 +823,43 @@ private fun EnvLfoRack(
 @Composable
 private fun SequencerRack(
     steps: List<SequencerStep>,
+    baseOctave: Int,
     currentStep: Int,
+    selectedStep: Int,
+    isPlaying: Boolean,
     seqEnabled: Boolean,
+    onSelectStep: (Int) -> Unit,
     onToggleSeq: () -> Unit,
     onUpdateSteps: (List<SequencerStep>) -> Unit
 ) {
     val noteNames = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
     val minorPentatonic = listOf(0, 3, 5, 7, 10, 12)
+    val baseMidi = (baseOctave + 1) * 12
+    val scope = rememberCoroutineScope()
+
+    fun formatNote(offset: Int): String {
+        val midi = baseMidi + offset
+        val name = noteNames[((midi % 12) + 12) % 12]
+        val oct = (midi / 12) - 1
+        return "$name$oct"
+    }
+
+    fun previewNote(offset: Int) {
+        if (!isPlaying) {
+            val midi = (baseMidi + offset).coerceIn(12, 96)
+            scope.launch {
+                NativeSynth.noteOn(midi, 0.85f)
+                delay(180L)
+                NativeSynth.noteOff(midi)
+            }
+        }
+    }
+
+    val selIdx = selectedStep.coerceIn(0, steps.lastIndex)
+    val selStep = steps[selIdx]
 
     SynthModule("16-STEP BASS SEQUENCER", AccentCyan, Modifier.fillMaxSize()) {
+        // Top row: SEQ ON/OFF + Selected Step Note Editor + Random/Clear
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -826,12 +871,83 @@ private fun SequencerRack(
                 accent = AccentCyan,
                 onClick = onToggleSeq
             )
-            Text(
-                "Tap note to toggle • ACC for accent • − / + to transpose",
-                color = TextDim,
-                fontSize = 10.sp,
-                modifier = Modifier.weight(1f)
-            )
+
+            // Selected step editor bar (unmistakable semitone & octave controls)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(WellDark)
+                    .border(1.dp, BorderHighlight, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    "P${selIdx + 1}",
+                    color = AccentAmber,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace
+                )
+                ToggleChip(
+                    label = if (selStep.active) "ON" else "OFF",
+                    selected = selStep.active,
+                    accent = AccentCyan
+                ) {
+                    val next = steps.toMutableList()
+                    next[selIdx] = selStep.copy(active = !selStep.active)
+                    onUpdateSteps(next)
+                }
+                Text(
+                    if (selStep.active) formatNote(selStep.noteOffset) else "--",
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.width(30.dp),
+                    textAlign = TextAlign.Center
+                )
+                HardwareBtn("− ST") {
+                    val newOff = (selStep.noteOffset - 1).coerceIn(-12, 24)
+                    val next = steps.toMutableList()
+                    next[selIdx] = selStep.copy(active = true, noteOffset = newOff)
+                    onUpdateSteps(next)
+                    previewNote(newOff)
+                }
+                HardwareBtn("+ ST") {
+                    val newOff = (selStep.noteOffset + 1).coerceIn(-12, 24)
+                    val next = steps.toMutableList()
+                    next[selIdx] = selStep.copy(active = true, noteOffset = newOff)
+                    onUpdateSteps(next)
+                    previewNote(newOff)
+                }
+                HardwareBtn("− OCT") {
+                    val newOff = (selStep.noteOffset - 12).coerceIn(-12, 24)
+                    val next = steps.toMutableList()
+                    next[selIdx] = selStep.copy(active = true, noteOffset = newOff)
+                    onUpdateSteps(next)
+                    previewNote(newOff)
+                }
+                HardwareBtn("+ OCT") {
+                    val newOff = (selStep.noteOffset + 12).coerceIn(-12, 24)
+                    val next = steps.toMutableList()
+                    next[selIdx] = selStep.copy(active = true, noteOffset = newOff)
+                    onUpdateSteps(next)
+                    previewNote(newOff)
+                }
+                ToggleChip(
+                    label = "ACC",
+                    selected = selStep.accent && selStep.active,
+                    accent = AccentCoral
+                ) {
+                    val next = steps.toMutableList()
+                    next[selIdx] = selStep.copy(active = true, accent = !selStep.accent)
+                    onUpdateSteps(next)
+                }
+            }
+
             HardwareBtn("Random") {
                 onUpdateSteps(
                     List(16) { idx ->
@@ -849,6 +965,7 @@ private fun SequencerRack(
             }
         }
 
+        // 16 step pads (tap to select, tap selected again to toggle ON/OFF)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -858,6 +975,7 @@ private fun SequencerRack(
         ) {
             steps.forEachIndexed { idx, step ->
                 val isHead = idx == currentStep
+                val isSelected = idx == selIdx
                 val isBeatStart = idx % 4 == 0
                 val ledColor = when {
                     isHead -> AccentAmber
@@ -873,6 +991,12 @@ private fun SequencerRack(
                     isBeatStart -> Color(0xFF141821)
                     else -> WellDark
                 }
+                val borderColor = when {
+                    isSelected -> AccentAmber
+                    isHead -> Color(0xFFFFD166)
+                    step.active -> ledColor.copy(alpha = 0.5f)
+                    else -> BorderSubtle
+                }
 
                 Column(
                     modifier = Modifier
@@ -882,11 +1006,21 @@ private fun SequencerRack(
                         .clip(RoundedCornerShape(6.dp))
                         .background(cellBg)
                         .border(
-                            width = if (isHead) 1.5.dp else 1.dp,
-                            color = if (isHead) AccentAmber else if (step.active) ledColor.copy(alpha = 0.45f) else BorderSubtle,
+                            width = if (isSelected || isHead) 1.5.dp else 1.dp,
+                            color = borderColor,
                             shape = RoundedCornerShape(6.dp)
                         )
-                        .padding(vertical = 3.dp, horizontal = 2.dp),
+                        .clickable {
+                            if (isSelected) {
+                                val next = steps.toMutableList()
+                                next[idx] = step.copy(active = !step.active)
+                                onUpdateSteps(next)
+                            } else {
+                                onSelectStep(idx)
+                                if (step.active) previewNote(step.noteOffset)
+                            }
+                        }
+                        .padding(vertical = 4.dp, horizontal = 1.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -901,95 +1035,31 @@ private fun SequencerRack(
 
                     Text(
                         "${idx + 1}",
-                        color = if (isHead) AccentAmber else if (isBeatStart) AccentCyan else TextDim,
+                        color = if (isSelected || isHead) AccentAmber else if (isBeatStart) AccentCyan else TextDim,
                         fontSize = 8.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
                     )
 
-                    // Note toggle area
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .clickable {
-                                val next = steps.toMutableList()
-                                next[idx] = step.copy(active = !step.active)
-                                onUpdateSteps(next)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (step.active) noteNames[(step.noteOffset % 12 + 12) % 12] else "·",
-                            color = if (step.active) TextPrimary else TextDim,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
+                    // Full note + octave label
+                    Text(
+                        if (step.active) formatNote(step.noteOffset) else "·",
+                        color = if (step.active) TextPrimary else TextDim,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
 
-                    // Accent toggle pill
+                    // Accent indicator dot
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(3.dp))
+                            .size(5.dp)
+                            .clip(CircleShape)
                             .background(
-                                if (step.accent && step.active) AccentCoral.copy(alpha = 0.25f)
+                                if (step.accent && step.active) AccentCoral
                                 else Color.Transparent
                             )
-                            .clickable {
-                                val next = steps.toMutableList()
-                                next[idx] = step.copy(active = true, accent = !step.accent)
-                                onUpdateSteps(next)
-                            }
-                            .padding(vertical = 1.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "ACC",
-                            color = if (step.accent && step.active) AccentCoral else TextDim.copy(alpha = 0.55f),
-                            fontSize = 7.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    // Pitch steppers
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "−",
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    val next = steps.toMutableList()
-                                    next[idx] = step.copy(
-                                        active = true,
-                                        noteOffset = (step.noteOffset - 1).coerceAtLeast(0)
-                                    )
-                                    onUpdateSteps(next)
-                                },
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            "+",
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    val next = steps.toMutableList()
-                                    next[idx] = step.copy(
-                                        active = true,
-                                        noteOffset = (step.noteOffset + 1).coerceAtMost(12)
-                                    )
-                                    onUpdateSteps(next)
-                                },
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -1115,12 +1185,17 @@ private fun SynthKnob(
 }
 
 @Composable
-private fun BassKeyboard(baseMidi: Int, modifier: Modifier = Modifier) {
+private fun BassKeyboard(
+    baseMidi: Int,
+    modifier: Modifier = Modifier,
+    onNotePressed: (Int) -> Unit = {}
+) {
     val whiteOffsets = listOf(0, 2, 4, 5, 7, 9, 11, 12, 14, 16)
     val blackKeySpecs = listOf(
         0 to 1, 1 to 3, 3 to 6, 4 to 8, 5 to 10, 7 to 13, 8 to 15
     )
     var pressedMidi by remember { mutableIntStateOf(-1) }
+    val latestOnNotePressed by rememberUpdatedState(onNotePressed)
 
     Column(
         modifier = modifier
@@ -1140,12 +1215,13 @@ private fun BassKeyboard(baseMidi: Int, modifier: Modifier = Modifier) {
                 .fillMaxSize()
                 .padding(horizontal = 2.dp, vertical = 2.dp)
         ) {
-            val whiteWidth = maxWidth / whiteOffsets.size
+            val keyGap = 2.dp
+            val whiteWidth = (maxWidth - keyGap * (whiteOffsets.size - 1)) / whiteOffsets.size
             val blackWidth = whiteWidth * 0.6f
             val blackHeight = maxHeight * 0.59f
 
             // White keys
-            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(keyGap)) {
                 whiteOffsets.forEach { offset ->
                     val midi = baseMidi + offset
                     val pressed = pressedMidi == midi
@@ -1162,6 +1238,7 @@ private fun BassKeyboard(baseMidi: Int, modifier: Modifier = Modifier) {
                                 awaitEachGesture {
                                     awaitFirstDown()
                                     pressedMidi = midi
+                                    latestOnNotePressed(midi)
                                     NativeSynth.noteOn(midi, 0.92f)
                                     try {
                                         do {
@@ -1193,7 +1270,7 @@ private fun BassKeyboard(baseMidi: Int, modifier: Modifier = Modifier) {
             blackKeySpecs.forEach { (leftWhiteIdx, offset) ->
                 val midi = baseMidi + offset
                 val pressed = pressedMidi == midi
-                val xOffset = whiteWidth * (leftWhiteIdx + 1) - (blackWidth / 2)
+                val xOffset = (whiteWidth + keyGap) * (leftWhiteIdx + 1) - (keyGap / 2) - (blackWidth / 2)
                 Box(
                     modifier = Modifier
                         .offset(x = xOffset)
@@ -1214,6 +1291,7 @@ private fun BassKeyboard(baseMidi: Int, modifier: Modifier = Modifier) {
                             awaitEachGesture {
                                 awaitFirstDown()
                                 pressedMidi = midi
+                                latestOnNotePressed(midi)
                                 NativeSynth.noteOn(midi, 0.92f)
                                 try {
                                     do {
