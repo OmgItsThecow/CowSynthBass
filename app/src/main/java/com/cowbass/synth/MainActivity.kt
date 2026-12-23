@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,6 +111,8 @@ fun CowBassScreen() {
     var selectedPreset by remember { mutableStateOf(FactoryPresets.all.first().name) }
     var baseOctave by remember { mutableIntStateOf(2) } // C2 = MIDI 36
     var activeTab by remember { mutableIntStateOf(0) } // 0=SYNTH, 1=ENV/LFO, 2=SEQUENCER
+    var keyboardHeightDp by remember { mutableFloatStateOf(102f) }
+    var isResizingKeyboard by remember { mutableStateOf(false) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var seqEnabled by remember { mutableStateOf(false) }
@@ -541,12 +544,39 @@ fun CowBassScreen() {
             }
         }
 
-        // 4. Studio Piano Keyboard
+        // 4. Studio Piano Keyboard (resizable via drag handle)
+        val density = LocalDensity.current
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { isResizingKeyboard = true },
+                        onDragEnd = { isResizingKeyboard = false },
+                        onDragCancel = { isResizingKeyboard = false },
+                        onVerticalDrag = { _, dragAmount ->
+                            val deltaDp = with(density) { dragAmount.toDp().value }
+                            keyboardHeightDp = (keyboardHeightDp - deltaDp).coerceIn(64f, 240f)
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(if (isResizingKeyboard) 56.dp else 40.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(if (isResizingKeyboard) AccentAmber else BorderHighlight)
+            )
+        }
+
         BassKeyboard(
             baseMidi = (baseOctave + 1) * 12,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(102.dp),
+                .height(keyboardHeightDp.dp),
             onNotePressed = { midi ->
                 // When on SEQUENCER tab, pressing a piano key assigns that exact note to the selected step
                 if (activeTab == 2 && selectedStep in steps.indices) {
