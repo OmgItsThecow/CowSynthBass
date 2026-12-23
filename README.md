@@ -1,3 +1,5 @@
+[English](README.md) | [Español](README.es.md)
+
 # CowSynthBass
 
 Native Android **monophonic bass synthesizer** with a built-in drum machine, powered by **Kotlin**, **Jetpack Compose**, and a low-latency **C++17 / Oboe** audio engine.
