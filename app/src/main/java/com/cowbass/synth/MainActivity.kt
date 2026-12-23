@@ -38,7 +38,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.cowbass.synth.audio.DrumId
 import com.cowbass.synth.audio.NativeSynth
 import com.cowbass.synth.audio.ParamId
@@ -77,6 +81,7 @@ private val TextDim = Color(0xFF5B6678)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemBars()
         NativeSynth.start()
         FactoryPresets.all.first().params.applyToEngine()
 
@@ -85,6 +90,20 @@ class MainActivity : ComponentActivity() {
                 CowBassScreen()
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemBars()
+        }
+    }
+
+    private fun hideSystemBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onDestroy() {
@@ -577,7 +596,8 @@ fun CowBassScreen() {
                 baseMidi = (baseOctave + 1) * 12,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(keyboardHeightDp.dp),
+                    .height(keyboardHeightDp.dp)
+                    .systemGestureExclusion(),
                 onNotePressed = { midi ->
                     // When on SEQUENCER tab, pressing a piano key assigns that exact note to the selected step
                     if (activeTab == 2 && selectedStep in steps.indices) {
