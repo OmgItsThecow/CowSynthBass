@@ -1240,6 +1240,7 @@ private fun BassKeyboard(
                 .height(3.dp)
                 .background(Brush.horizontalGradient(listOf(AccentAmber.copy(alpha = 0.35f), AccentCyan.copy(alpha = 0.35f), AccentCoral.copy(alpha = 0.35f))))
         )
+        val density = LocalDensity.current
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -1250,90 +1251,110 @@ private fun BassKeyboard(
             val blackWidth = whiteWidth * 0.6f
             val blackHeight = maxHeight * 0.59f
 
-            // White keys
-            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(keyGap)) {
-                whiteOffsets.forEach { offset ->
-                    val midi = baseMidi + offset
-                    val pressed = pressedMidi == midi
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
-                            .background(
-                                if (pressed) Brush.verticalGradient(listOf(AccentAmber, Color(0xFFD98A00)))
-                                else Brush.verticalGradient(listOf(Color(0xFFF1F5F9), Color(0xFFD5DCE6)))
-                            )
-                            .pointerInput(midi) {
-                                awaitEachGesture {
-                                    awaitFirstDown()
-                                    pressedMidi = midi
-                                    latestOnNotePressed(midi)
-                                    NativeSynth.noteOn(midi, 0.92f)
-                                    try {
-                                        do {
-                                            val event = awaitPointerEvent()
-                                        } while (event.changes.any { it.pressed })
-                                    } finally {
-                                        if (pressedMidi == midi) pressedMidi = -1
-                                        NativeSynth.noteOff(midi)
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        if (offset % 12 == 0) {
-                            Text(
-                                "C${(midi / 12) - 1}",
-                                color = if (pressed) Color.Black else Color(0xFF475569),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(bottom = 5.dp)
-                            )
+            val keyGapPx = with(density) { keyGap.toPx() }
+            val whiteWidthPx = with(density) { whiteWidth.toPx() }
+            val blackWidthPx = with(density) { blackWidth.toPx() }
+            val blackHeightPx = with(density) { blackHeight.toPx() }
+
+            fun hitTestMidi(x: Float, y: Float): Int {
+                if (y <= blackHeightPx) {
+                    for ((leftWhiteIdx, offset) in blackKeySpecs) {
+                        val xStart = (whiteWidthPx + keyGapPx) * (leftWhiteIdx + 1) - (keyGapPx / 2f) - (blackWidthPx / 2f)
+                        if (x >= xStart && x <= xStart + blackWidthPx) {
+                            return baseMidi + offset
                         }
                     }
                 }
+                val step = whiteWidthPx + keyGapPx
+                val idx = (x / step).toInt().coerceIn(0, whiteOffsets.lastIndex)
+                return baseMidi + whiteOffsets[idx]
             }
 
-            // Black keys overlay
-            blackKeySpecs.forEach { (leftWhiteIdx, offset) ->
-                val midi = baseMidi + offset
-                val pressed = pressedMidi == midi
-                val xOffset = (whiteWidth + keyGap) * (leftWhiteIdx + 1) - (keyGap / 2) - (blackWidth / 2)
-                Box(
-                    modifier = Modifier
-                        .offset(x = xOffset)
-                        .width(blackWidth)
-                        .height(blackHeight)
-                        .zIndex(2f)
-                        .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                        .background(
-                            if (pressed) Brush.verticalGradient(listOf(AccentAmber, Color(0xFFB45309)))
-                            else Brush.verticalGradient(listOf(Color(0xFF283040), Color(0xFF10131A)))
-                        )
-                        .border(
-                            1.dp,
-                            if (pressed) AccentAmber else Color(0xFF364054),
-                            RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp)
-                        )
-                        .pointerInput(midi) {
-                            awaitEachGesture {
-                                awaitFirstDown()
-                                pressedMidi = midi
-                                latestOnNotePressed(midi)
-                                NativeSynth.noteOn(midi, 0.92f)
-                                try {
-                                    do {
-                                        val event = awaitPointerEvent()
-                                    } while (event.changes.any { it.pressed })
-                                } finally {
-                                    if (pressedMidi == midi) pressedMidi = -1
-                                    NativeSynth.noteOff(midi)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(baseMidi, whiteWidthPx, blackWidthPx, blackHeightPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val pointerId = down.id
+                            var currentMidi = hitTestMidi(down.position.x, down.position.y)
+                            pressedMidi = currentMidi
+                            latestOnNotePressed(currentMidi)
+                            NativeSynth.noteOn(currentMidi, 0.92f)
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) break
+                                    change.consume()
+                                    val nextMidi = hitTestMidi(change.position.x, change.position.y)
+                                    if (nextMidi != currentMidi) {
+                                        currentMidi = nextMidi
+                                        pressedMidi = nextMidi
+                                        latestOnNotePressed(nextMidi)
+                                        NativeSynth.noteOn(nextMidi, 0.92f)
+                                    }
                                 }
+                            } finally {
+                                if (pressedMidi == currentMidi) pressedMidi = -1
+                                NativeSynth.noteOff(currentMidi)
                             }
                         }
-                )
+                    }
+            ) {
+                // White keys
+                Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(keyGap)) {
+                    whiteOffsets.forEach { offset ->
+                        val midi = baseMidi + offset
+                        val pressed = pressedMidi == midi
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
+                                .background(
+                                    if (pressed) Brush.verticalGradient(listOf(AccentAmber, Color(0xFFD98A00)))
+                                    else Brush.verticalGradient(listOf(Color(0xFFF1F5F9), Color(0xFFD5DCE6)))
+                                ),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            if (offset % 12 == 0) {
+                                Text(
+                                    "C${(midi / 12) - 1}",
+                                    color = if (pressed) Color.Black else Color(0xFF475569),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(bottom = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Black keys overlay
+                blackKeySpecs.forEach { (leftWhiteIdx, offset) ->
+                    val midi = baseMidi + offset
+                    val pressed = pressedMidi == midi
+                    val xOffset = (whiteWidth + keyGap) * (leftWhiteIdx + 1) - (keyGap / 2) - (blackWidth / 2)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = xOffset)
+                            .width(blackWidth)
+                            .height(blackHeight)
+                            .zIndex(2f)
+                            .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
+                            .background(
+                                if (pressed) Brush.verticalGradient(listOf(AccentAmber, Color(0xFFB45309)))
+                                else Brush.verticalGradient(listOf(Color(0xFF283040), Color(0xFF10131A)))
+                            )
+                            .border(
+                                1.dp,
+                                if (pressed) AccentAmber else Color(0xFF364054),
+                                RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp)
+                            )
+                    )
+                }
             }
         }
     }
