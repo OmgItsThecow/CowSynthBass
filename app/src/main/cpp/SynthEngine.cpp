@@ -35,6 +35,7 @@ SynthEngine::SynthEngine() {
     setParam(static_cast<int>(ParamId::LfoTarget), 0.0f);
     setParam(static_cast<int>(ParamId::MasterVolume), 0.78f);
     setParam(static_cast<int>(ParamId::DrumVolume), 0.72f);
+    setParam(static_cast<int>(ParamId::DrumKit), 0.0f);       // P-Funk kit
 }
 
 SynthEngine::~SynthEngine() {
@@ -276,7 +277,51 @@ float SynthEngine::nextNoise() {
 }
 
 float SynthEngine::renderDrums() {
+    struct DrumKitParams {
+        float kickBaseHz;
+        float kickSweepHz;
+        float kickDrive;
+        float kickDecaySec;
+        float kickPitchDecaySec;
+        float kickLevel;
+        float snareFreqHz;
+        float snareBodyLevel;
+        float snareBodyDecaySec;
+        float snareHp;
+        float snareNoiseLevel;
+        float snareNoiseDecaySec;
+        float chHp;
+        float chLevel;
+        float chDecaySec;
+        float ohHp;
+        float ohLevel;
+        float ohDecaySec;
+    };
+
+    static constexpr DrumKitParams kKits[4] = {
+        // 0: P-Funk — deep punchy analog funk kit
+        {46.0f, 135.0f, 1.8f, 0.19f, 0.036f, 0.88f,
+         180.0f, 0.48f, 0.070f, 0.70f, 0.62f, 0.110f,
+         0.84f, 0.34f, 0.034f, 0.82f, 0.32f, 0.19f},
+        // 1: Ghost — tight crisp jazz-funk studio kit
+        {58.0f, 120.0f, 1.3f, 0.11f, 0.026f, 0.80f,
+         240.0f, 0.42f, 0.045f, 0.78f, 0.68f, 0.075f,
+         0.91f, 0.32f, 0.024f, 0.89f, 0.30f, 0.14f},
+        // 2: Disco — big open vintage 70s kit
+        {52.0f, 155.0f, 1.5f, 0.16f, 0.030f, 0.86f,
+         195.0f, 0.45f, 0.080f, 0.66f, 0.72f, 0.170f,
+         0.88f, 0.36f, 0.032f, 0.85f, 0.38f, 0.26f},
+        // 3: Break — gritty heavy breakbeat kit
+        {44.0f, 190.0f, 2.6f, 0.13f, 0.024f, 0.90f,
+         215.0f, 0.50f, 0.060f, 0.62f, 0.76f, 0.140f,
+         0.90f, 0.35f, 0.022f, 0.88f, 0.33f, 0.13f}
+    };
+
     const float sr = sampleRate_;
+    const int kitIdx = std::clamp(
+        static_cast<int>(params_[static_cast<int>(ParamId::DrumKit)].load(std::memory_order_relaxed)),
+        0, 3);
+    const DrumKitParams& kit = kKits[kitIdx];
 
     // Check lock-free triggers
     for (int d = 0; d < 4; ++d) {
@@ -312,46 +357,46 @@ float SynthEngine::renderDrums() {
 
     float drumSum = 0.0f;
 
-    // Kick: punchy funk sine with pitch sweep
+    // Kick
     if (kickEnv_ > 0.0005f) {
-        const float freq = 50.0f + 130.0f * kickPitchEnv_;
+        const float freq = kit.kickBaseHz + kit.kickSweepHz * kickPitchEnv_;
         kickPhase_ += freq / sr;
         if (kickPhase_ >= 1.0f) kickPhase_ -= 1.0f;
-        drumSum += std::tanh(std::sin(kickPhase_ * kTwoPi) * 1.6f) * kickEnv_ * kickGain_ * 0.85f;
-        kickEnv_ *= std::exp(-1.0f / (sr * 0.14f));
-        kickPitchEnv_ *= std::exp(-1.0f / (sr * 0.032f));
+        drumSum += std::tanh(std::sin(kickPhase_ * kTwoPi) * kit.kickDrive) * kickEnv_ * kickGain_ * kit.kickLevel;
+        kickEnv_ *= std::exp(-1.0f / (sr * kit.kickDecaySec));
+        kickPitchEnv_ *= std::exp(-1.0f / (sr * kit.kickPitchDecaySec));
     }
 
-    // Snare: tight body + crisp high-passed noise
+    // Snare
     if (snareNoiseEnv_ > 0.0005f || snareBodyEnv_ > 0.0005f) {
-        snarePhase_ += 195.0f / sr;
+        snarePhase_ += kit.snareFreqHz / sr;
         if (snarePhase_ >= 1.0f) snarePhase_ -= 1.0f;
-        const float body = std::sin(snarePhase_ * kTwoPi) * snareBodyEnv_ * 0.45f;
+        const float body = std::sin(snarePhase_ * kTwoPi) * snareBodyEnv_ * kit.snareBodyLevel;
         const float n = nextNoise();
-        snareHp_ = 0.72f * (snareHp_ + n - snarePrevNoise_);
+        snareHp_ = kit.snareHp * (snareHp_ + n - snarePrevNoise_);
         snarePrevNoise_ = n;
-        const float snap = snareHp_ * snareNoiseEnv_ * 0.65f;
+        const float snap = snareHp_ * snareNoiseEnv_ * kit.snareNoiseLevel;
         drumSum += (body + snap) * snareGain_;
-        snareBodyEnv_ *= std::exp(-1.0f / (sr * 0.06f));
-        snareNoiseEnv_ *= std::exp(-1.0f / (sr * 0.11f));
+        snareBodyEnv_ *= std::exp(-1.0f / (sr * kit.snareBodyDecaySec));
+        snareNoiseEnv_ *= std::exp(-1.0f / (sr * kit.snareNoiseDecaySec));
     }
 
     // Closed Hi-Hat
     if (chEnv_ > 0.0005f) {
         const float n = nextNoise();
-        chHp_ = 0.88f * (chHp_ + n - chPrevNoise_);
+        chHp_ = kit.chHp * (chHp_ + n - chPrevNoise_);
         chPrevNoise_ = n;
-        drumSum += chHp_ * chEnv_ * chGain_ * 0.34f;
-        chEnv_ *= std::exp(-1.0f / (sr * 0.032f));
+        drumSum += chHp_ * chEnv_ * chGain_ * kit.chLevel;
+        chEnv_ *= std::exp(-1.0f / (sr * kit.chDecaySec));
     }
 
     // Open Hi-Hat
     if (ohEnv_ > 0.0005f) {
         const float n = nextNoise();
-        ohHp_ = 0.86f * (ohHp_ + n - ohPrevNoise_);
+        ohHp_ = kit.ohHp * (ohHp_ + n - ohPrevNoise_);
         ohPrevNoise_ = n;
-        drumSum += ohHp_ * ohEnv_ * ohGain_ * 0.32f;
-        ohEnv_ *= std::exp(-1.0f / (sr * 0.18f));
+        drumSum += ohHp_ * ohEnv_ * ohGain_ * kit.ohLevel;
+        ohEnv_ *= std::exp(-1.0f / (sr * kit.ohDecaySec));
     }
 
     return drumSum;

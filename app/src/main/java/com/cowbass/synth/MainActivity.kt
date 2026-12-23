@@ -487,6 +487,7 @@ fun CowBassScreen() {
                 FunkDrumPatterns.all.forEachIndexed { idx, pattern ->
                     ToggleChip(pattern.name, drumPatternIdx == idx, AccentCoral) {
                         drumPatternIdx = idx
+                        NativeSynth.setParam(ParamId.DRUM_KIT, pattern.kitId.toFloat())
                     }
                 }
                 Spacer(Modifier.width(4.dp))

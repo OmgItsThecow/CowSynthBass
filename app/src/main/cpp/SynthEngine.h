@@ -44,7 +44,8 @@ enum class ParamId : int {
     LfoTarget = 19,     // 0 = Filter, 1 = Pitch, 2 = Amp
     MasterVolume = 20,  // 0.0 .. 1.0
     DrumVolume = 21,    // 0.0 .. 1.0
-    COUNT = 22
+    DrumKit = 22,       // 0 = P-Funk, 1 = Ghost, 2 = Disco, 3 = Break
+    COUNT = 23
 };
 
 enum class DrumId : int {

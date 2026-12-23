@@ -23,6 +23,7 @@ object ParamId {
     const val LFO_TARGET = 19
     const val MASTER_VOLUME = 20
     const val DRUM_VOLUME = 21
+    const val DRUM_KIT = 22
 }
 
 object DrumId {
