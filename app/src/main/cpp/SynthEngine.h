@@ -128,6 +128,7 @@ public:
     void stop();
 
     void noteOn(int midiNote, float velocity);
+    void glideToNote(int midiNote);
     void noteOff(int midiNote);
     void allNotesOff();
     void triggerDrum(int drumId, float velocity);

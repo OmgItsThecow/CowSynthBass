@@ -1224,8 +1224,9 @@ private fun BassKeyboard(
     val blackKeySpecs = listOf(
         0 to 1, 1 to 3, 3 to 6, 4 to 8, 5 to 10, 7 to 13, 8 to 15
     )
-    var pressedMidi by remember { mutableIntStateOf(-1) }
+    val heldMidis = remember { mutableStateListOf<Int>() }
     val latestOnNotePressed by rememberUpdatedState(onNotePressed)
+    val latestBaseMidi by rememberUpdatedState(baseMidi)
 
     Column(
         modifier = modifier
@@ -1257,47 +1258,87 @@ private fun BassKeyboard(
             val blackHeightPx = with(density) { blackHeight.toPx() }
 
             fun hitTestMidi(x: Float, y: Float): Int {
+                val base = latestBaseMidi
                 if (y <= blackHeightPx) {
                     for ((leftWhiteIdx, offset) in blackKeySpecs) {
                         val xStart = (whiteWidthPx + keyGapPx) * (leftWhiteIdx + 1) - (keyGapPx / 2f) - (blackWidthPx / 2f)
                         if (x >= xStart && x <= xStart + blackWidthPx) {
-                            return baseMidi + offset
+                            return base + offset
                         }
                     }
                 }
                 val step = whiteWidthPx + keyGapPx
                 val idx = (x / step).toInt().coerceIn(0, whiteOffsets.lastIndex)
-                return baseMidi + whiteOffsets[idx]
+                return base + whiteOffsets[idx]
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(baseMidi, whiteWidthPx, blackWidthPx, blackHeightPx) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            var currentMidi = hitTestMidi(down.position.x, down.position.y)
-                            pressedMidi = currentMidi
-                            latestOnNotePressed(currentMidi)
-                            NativeSynth.noteOn(currentMidi, 0.92f)
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                    if (!change.pressed) break
-                                    change.consume()
-                                    val nextMidi = hitTestMidi(change.position.x, change.position.y)
-                                    if (nextMidi != currentMidi) {
-                                        currentMidi = nextMidi
-                                        pressedMidi = nextMidi
-                                        latestOnNotePressed(nextMidi)
-                                        NativeSynth.noteOn(nextMidi, 0.92f)
+                    .pointerInput(whiteWidthPx, blackWidthPx, blackHeightPx) {
+                        awaitPointerEventScope {
+                            val pointerToMidi = mutableMapOf<Long, Int>()
+                            val noteStack = mutableListOf<Int>()
+
+                            fun syncHeldMidis() {
+                                heldMidis.clear()
+                                heldMidis.addAll(noteStack.distinct())
+                            }
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val prevActive = noteStack.lastOrNull()
+                                var changed = false
+
+                                for (change in event.changes) {
+                                    val pid = change.id.value
+                                    if (change.pressed) {
+                                        val midi = hitTestMidi(change.position.x, change.position.y)
+                                        val oldMidi = pointerToMidi[pid]
+                                        if (oldMidi == null) {
+                                            pointerToMidi[pid] = midi
+                                            noteStack.remove(midi)
+                                            noteStack.add(midi)
+                                            latestOnNotePressed(midi)
+                                            changed = true
+                                        } else if (oldMidi != midi) {
+                                            pointerToMidi[pid] = midi
+                                            if (!pointerToMidi.containsValue(oldMidi)) {
+                                                noteStack.remove(oldMidi)
+                                            }
+                                            noteStack.remove(midi)
+                                            noteStack.add(midi)
+                                            latestOnNotePressed(midi)
+                                            changed = true
+                                        }
+                                        change.consume()
+                                    } else {
+                                        val oldMidi = pointerToMidi.remove(pid)
+                                        if (oldMidi != null) {
+                                            if (!pointerToMidi.containsValue(oldMidi)) {
+                                                noteStack.remove(oldMidi)
+                                            }
+                                            changed = true
+                                            change.consume()
+                                        }
                                     }
                                 }
-                            } finally {
-                                if (pressedMidi == currentMidi) pressedMidi = -1
-                                NativeSynth.noteOff(currentMidi)
+
+                                if (changed) {
+                                    syncHeldMidis()
+                                    val newActive = noteStack.lastOrNull()
+                                    when {
+                                        newActive == null && prevActive != null -> {
+                                            NativeSynth.noteOff(prevActive)
+                                        }
+                                        newActive != null && prevActive == null -> {
+                                            NativeSynth.noteOn(newActive, 0.92f)
+                                        }
+                                        newActive != null && newActive != prevActive -> {
+                                            NativeSynth.glideToNote(newActive)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1306,7 +1347,7 @@ private fun BassKeyboard(
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(keyGap)) {
                     whiteOffsets.forEach { offset ->
                         val midi = baseMidi + offset
-                        val pressed = pressedMidi == midi
+                        val pressed = midi in heldMidis
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -1335,7 +1376,7 @@ private fun BassKeyboard(
                 // Black keys overlay
                 blackKeySpecs.forEach { (leftWhiteIdx, offset) ->
                     val midi = baseMidi + offset
-                    val pressed = pressedMidi == midi
+                    val pressed = midi in heldMidis
                     val xOffset = (whiteWidth + keyGap) * (leftWhiteIdx + 1) - (keyGap / 2) - (blackWidth / 2)
                     Box(
                         modifier = Modifier

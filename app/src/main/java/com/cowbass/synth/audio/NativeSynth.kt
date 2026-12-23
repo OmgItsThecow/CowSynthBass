@@ -40,6 +40,7 @@ object NativeSynth {
     external fun nativeStart(): Boolean
     external fun nativeStop()
     external fun nativeNoteOn(midiNote: Int, velocity: Float)
+    external fun nativeGlideToNote(midiNote: Int)
     external fun nativeNoteOff(midiNote: Int)
     external fun nativeAllNotesOff()
     external fun nativeSetParam(paramId: Int, value: Float)
@@ -48,6 +49,7 @@ object NativeSynth {
     fun start(): Boolean = nativeStart()
     fun stop() = nativeStop()
     fun noteOn(midiNote: Int, velocity: Float = 0.9f) = nativeNoteOn(midiNote, velocity)
+    fun glideToNote(midiNote: Int) = nativeGlideToNote(midiNote)
     fun noteOff(midiNote: Int) = nativeNoteOff(midiNote)
     fun allNotesOff() = nativeAllNotesOff()
     fun setParam(paramId: Int, value: Float) = nativeSetParam(paramId, value)

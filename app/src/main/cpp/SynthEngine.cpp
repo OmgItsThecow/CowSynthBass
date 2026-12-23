@@ -91,6 +91,11 @@ void SynthEngine::noteOn(int midiNote, float velocity) {
     gateOnCounter_.fetch_add(1, std::memory_order_release);
 }
 
+void SynthEngine::glideToNote(int midiNote) {
+    targetMidi_.store(static_cast<float>(std::clamp(midiNote, 12, 96)), std::memory_order_relaxed);
+    activeNote_.store(midiNote, std::memory_order_relaxed);
+}
+
 void SynthEngine::noteOff(int midiNote) {
     if (activeNote_.load(std::memory_order_relaxed) == midiNote) {
         activeNote_.store(-1, std::memory_order_relaxed);

@@ -32,6 +32,14 @@ Java_com_cowbass_synth_audio_NativeSynth_nativeNoteOn(
 }
 
 JNIEXPORT void JNICALL
+Java_com_cowbass_synth_audio_NativeSynth_nativeGlideToNote(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint midiNote) {
+    if (gEngine) {
+        gEngine->glideToNote(midiNote);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_cowbass_synth_audio_NativeSynth_nativeNoteOff(
     JNIEnv* /*env*/, jobject /*thiz*/, jint midiNote) {
     if (gEngine) {

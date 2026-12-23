@@ -12,8 +12,8 @@ android {
         applicationId = "com.cowbass.synth"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.0.1"
+        versionCode = 10
+        versionName = "2.0.2"
 
         externalNativeBuild {
             cmake {
