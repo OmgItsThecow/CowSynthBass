@@ -111,7 +111,7 @@ fun CowBassScreen() {
     var selectedPreset by remember { mutableStateOf(FactoryPresets.all.first().name) }
     var baseOctave by remember { mutableIntStateOf(2) } // C2 = MIDI 36
     var activeTab by remember { mutableIntStateOf(0) } // 0=SYNTH, 1=ENV/LFO, 2=SEQUENCER
-    var keyboardHeightDp by remember { mutableFloatStateOf(102f) }
+    var keyboardHeightDp by remember { mutableFloatStateOf(76f) }
     var isResizingKeyboard by remember { mutableStateOf(false) }
 
     var isPlaying by remember { mutableStateOf(false) }
@@ -546,50 +546,52 @@ fun CowBassScreen() {
 
         // 4. Studio Piano Keyboard (resizable via drag handle)
         val density = LocalDensity.current
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(14.dp)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragStart = { isResizingKeyboard = true },
-                        onDragEnd = { isResizingKeyboard = false },
-                        onDragCancel = { isResizingKeyboard = false },
-                        onVerticalDrag = { _, dragAmount ->
-                            val deltaDp = with(density) { dragAmount.toDp().value }
-                            keyboardHeightDp = (keyboardHeightDp - deltaDp).coerceIn(64f, 240f)
-                        }
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .width(if (isResizingKeyboard) 56.dp else 40.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(if (isResizingKeyboard) AccentAmber else BorderHighlight)
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { isResizingKeyboard = true },
+                            onDragEnd = { isResizingKeyboard = false },
+                            onDragCancel = { isResizingKeyboard = false },
+                            onVerticalDrag = { _, dragAmount ->
+                                val deltaDp = with(density) { dragAmount.toDp().value }
+                                keyboardHeightDp = (keyboardHeightDp - deltaDp).coerceIn(56f, 200f)
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(if (isResizingKeyboard) 56.dp else 40.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(if (isResizingKeyboard) AccentAmber else BorderHighlight)
+                )
+            }
+
+            BassKeyboard(
+                baseMidi = (baseOctave + 1) * 12,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(keyboardHeightDp.dp),
+                onNotePressed = { midi ->
+                    // When on SEQUENCER tab, pressing a piano key assigns that exact note to the selected step
+                    if (activeTab == 2 && selectedStep in steps.indices) {
+                        val baseMidi = (baseOctave + 1) * 12
+                        val next = steps.toMutableList()
+                        next[selectedStep] = next[selectedStep].copy(
+                            active = true,
+                            noteOffset = (midi - baseMidi).coerceIn(-12, 24)
+                        )
+                        steps = next
+                    }
+                }
             )
         }
-
-        BassKeyboard(
-            baseMidi = (baseOctave + 1) * 12,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(keyboardHeightDp.dp),
-            onNotePressed = { midi ->
-                // When on SEQUENCER tab, pressing a piano key assigns that exact note to the selected step
-                if (activeTab == 2 && selectedStep in steps.indices) {
-                    val baseMidi = (baseOctave + 1) * 12
-                    val next = steps.toMutableList()
-                    next[selectedStep] = next[selectedStep].copy(
-                        active = true,
-                        noteOffset = (midi - baseMidi).coerceIn(-12, 24)
-                    )
-                    steps = next
-                }
-            }
-        )
     }
 }
 
